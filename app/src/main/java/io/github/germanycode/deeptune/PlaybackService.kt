@@ -155,9 +155,10 @@ class PlaybackService : Service(), Engine.Listener {
         stopSelf()
     }
 
-    // Swiped away from the recent apps: music that is playing goes on, a paused player closes.
+    // Swiped away from the recent apps: songs that are playing go on. The built-in music leaves with
+    // its page, and a paused player closes.
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!engine.wanted) close()
+        if (!engine.wanted || engine.source == "gen") close()
     }
 
     private fun refresh() {

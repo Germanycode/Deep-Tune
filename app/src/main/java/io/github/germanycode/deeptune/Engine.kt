@@ -506,6 +506,7 @@ class Engine private constructor(private val app: Context) {
     }
 
     private fun playGen() {
+        if (!page) return
         notice = ""
         if (timer.done) resetTimer()
         pausedByOutputAt = 0
@@ -538,8 +539,13 @@ class Engine private constructor(private val app: Context) {
         if (wakeLock.isHeld) wakeLock.release()
     }
 
-    // The screen is gone for good, and with it the page that composes the built-in music.
-    fun screenGone() { if (source == "gen" && genOn) pauseGen() }
+    // The page that composes the built-in music. Without it there is nothing to start.
+    private var page = false
+    fun pageOpened() { page = true }
+    fun pageGone() {
+        page = false
+        if (source == "gen" && genOn) pauseGen()
+    }
 
     private fun savePlace() {
         val id = queue.current ?: return

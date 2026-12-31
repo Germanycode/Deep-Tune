@@ -33,6 +33,7 @@ class MainActivity : Activity(), Engine.Listener {
         window.statusBarColor = Color.parseColor("#06080f")
         window.navigationBarColor = Color.parseColor("#06080f")
         engine = Engine.get(this)
+        engine.pageOpened()
 
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -162,7 +163,7 @@ class MainActivity : Activity(), Engine.Listener {
 
     override fun onDestroy() {
         engine.remove(this)
-        engine.screenGone()
+        engine.pageGone()
         web.destroy()
         super.onDestroy()
     }

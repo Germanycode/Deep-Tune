@@ -111,6 +111,7 @@ class EngineTest {
         Robolectric.buildContentProvider(Folder::class.java).create(ProviderInfo().apply { authority = "test.docs"; exported = true })
         ctx.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         engine = fresh()
+        engine.pageOpened()
     }
 
     @After fun tearDown() { engine.shutDown(); ShadowLooper.idleMainLooper() }
@@ -129,6 +130,12 @@ class EngineTest {
         assertEquals(40, state().getInt("work"))
         engine.pause()
         assertFalse(state().getBoolean("playing"))
+    }
+
+    @Test fun builtInMusicNeedsItsPage() {
+        engine.play(); assertTrue(engine.playing)
+        engine.pageGone(); assertFalse(engine.playing)
+        engine.play(); assertFalse(engine.playing)
     }
 
     @Test fun hundredsOfSongsPlayOneAfterAnother() {
@@ -231,9 +238,19 @@ class EngineTest {
         engine.play()
         until("playing") { engine.playing }
         ShadowLooper.idleMainLooper()
-        val manager = ctx.getSystemService(android.app.NotificationManager::class.java)
-        fun title() = service.get().let { org.robolectric.Shadows.shadowOf(it).lastForegroundNotification }.extras.getString("android.title")
-        assertEquals("Hai", title() ?: manager.activeNotifications.firstOrNull()?.notification?.extras?.getString("android.title"))
+        val manager = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java))
+        fun card() = manager.getNotification(1)
+        assertEquals("Hai", card().extras.getString("android.title"))
+        assertEquals(listOf("Bài trước", "Tạm dừng", "Bài khác", "Tắt"), card().actions.map { it.title.toString() })
+        // the buttons on the card
+        ctx.sendBroadcast(Intent("io.github.germanycode.deeptune.CMD").setPackage(ctx.packageName).putExtra("cmd", "next"))
+        until("the other song") { engine.title == "Một" && engine.playing }
+        ShadowLooper.idleMainLooper()
+        assertEquals("Một", card().extras.getString("android.title"))
+        engine.pause(); ShadowLooper.idleMainLooper()
+        assertEquals("Phát", card().actions[1].title.toString())
+        engine.command("source", "gen"); ShadowLooper.idleMainLooper()
+        assertEquals(listOf("Phát", "Bài khác", "Tắt"), card().actions.map { it.title.toString() })
         service.destroy()
     }
 }
