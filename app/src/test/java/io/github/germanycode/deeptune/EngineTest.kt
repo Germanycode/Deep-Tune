@@ -1,16 +1,16 @@
 package io.github.germanycode.deeptune
 
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.provider.DocumentsProvider
 import androidx.media3.common.Player
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
@@ -42,21 +42,24 @@ class EngineTest {
     @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.forAllSupportedMimeTypes()
     @get:Rule val temp = TemporaryFolder()
 
-    class Folder : DocumentsProvider() {
+    // Answers the same addresses as Android's own folder access:
+    // content://test.docs/tree/root/document/<id> and .../children
+    class Folder : ContentProvider() {
         companion object { lateinit var base: File }
         private val cols = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
         private fun file(id: String) = File(base, id.removePrefix("root").removePrefix("/"))
-        private fun MatrixCursor.put(id: String, f: File) = addRow(arrayOf(id, f.name, if (f.isDirectory) Document.MIME_TYPE_DIR else "audio/x-wav", f.length(), f.lastModified()))
+        private fun type(f: File) = if (f.isDirectory) Document.MIME_TYPE_DIR else "audio/x-wav"
         override fun onCreate() = true
-        override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(arrayOf("root_id"))
-        override fun queryDocument(id: String, projection: Array<out String>?): Cursor = MatrixCursor(cols).apply { put(id, file(id)) }
-        override fun queryChildDocuments(id: String, projection: Array<out String>?, sort: String?): Cursor {
-            val list = file(id).listFiles() ?: throw java.io.FileNotFoundException(id)
-            return MatrixCursor(cols).apply { for (f in list) put("$id/${f.name}", f) }
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
+            val id = uri.pathSegments[3]
+            val list = file(id).listFiles() ?: throw IllegalArgumentException("gone: $id")
+            return MatrixCursor(cols).apply { for (f in list) addRow(arrayOf("$id/${f.name}", f.name, type(f), f.length(), f.lastModified())) }
         }
-        override fun isChildDocument(parent: String, child: String) = child.startsWith(parent)
-        override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-            ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.MODE_READ_ONLY)
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(file(uri.pathSegments[3]), ParcelFileDescriptor.MODE_READ_ONLY)
+        override fun getType(uri: Uri) = type(file(uri.pathSegments[3]))
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
     }
 
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
@@ -100,15 +103,12 @@ class EngineTest {
                 val s = line.toString(); line.reset()
                 // Only what the app itself reports, with the lines that belong to it.
                 ours = if (Regex("^[VDIWE]/").containsMatchIn(s)) s.contains("/DeepTune") else ours
-                if (ours) kotlin.io.print("LOG $s")
+                if (ours && line.size() == 0 && !s.startsWith("\tat java")) kotlin.io.print("LOG $s")
             }
         })
         base = temp.newFolder("nhac")
         Folder.base = base
-        Robolectric.buildContentProvider(Folder::class.java).create(ProviderInfo().apply {
-            authority = "test.docs"; exported = true; grantUriPermissions = true
-            readPermission = "android.permission.MANAGE_DOCUMENTS"; writePermission = readPermission
-        })
+        Robolectric.buildContentProvider(Folder::class.java).create(ProviderInfo().apply { authority = "test.docs"; exported = true })
         ctx.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         engine = fresh()
     }
