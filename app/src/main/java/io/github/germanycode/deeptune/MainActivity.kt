@@ -2,48 +2,35 @@ package io.github.germanycode.deeptune
 
 import android.Manifest
 import android.app.Activity
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.View
+import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
 
-class MainActivity : Activity() {
+// The screen: one page that shows what the Engine is doing and sends it commands. It has no part
+// in making sound, so it stops completely as soon as it is not visible.
+class MainActivity : Activity(), Engine.Listener {
 
     private lateinit var web: WebView
-
-    // The notification buttons, the lock screen, the Xiaomi island, headphones and audio focus
-    // changes all arrive here as commands for the page.
-    private val cmdReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.getStringExtra(PlaybackService.EXTRA_CMD)) {
-                PlaybackService.CMD_PLAY -> js("window.__dtPlay && window.__dtPlay()")
-                PlaybackService.CMD_PAUSE -> js("window.__dtPause && window.__dtPause()")
-                PlaybackService.CMD_NEXT -> js("window.__dtNext && window.__dtNext()")
-                PlaybackService.CMD_STOP -> {
-                    js("window.__dtPause && window.__dtPause()")
-                    stopService(Intent(this@MainActivity, PlaybackService::class.java))
-                }
-            }
-        }
-    }
-
-    private fun js(code: String) = web.evaluateJavascript(code, null)
+    private lateinit var engine: Engine
+    private var visible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.parseColor("#06080f")
         window.navigationBarColor = Color.parseColor("#06080f")
+        engine = Engine.get(this)
 
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -54,7 +41,6 @@ class MainActivity : Activity() {
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.settings.mediaPlaybackRequiresUserGesture = false
         web.settings.allowFileAccess = false
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -68,57 +54,94 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-
-        val filter = IntentFilter(PlaybackService.ACTION_CMD)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(cmdReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(cmdReceiver, filter)
-        }
     }
 
+    // state(), library() and levels() are answered straight away on the page's own thread.
     inner class Bridge {
+        @JavascriptInterface fun state(): String = engine.stateJson
+        @JavascriptInterface fun library(): String = engine.libraryJson
+
         @JavascriptInterface
-        fun setPlaying(playing: Boolean, title: String) {
-            runOnUiThread {
-                try {
-                    PlaybackService.update(this@MainActivity, playing, title)
-                } catch (e: Exception) {
-                    // Android can refuse to start the player while the app is in the background.
-                    android.util.Log.w("DeepTune", "player service", e)
-                }
+        fun levels(count: Int): String = buildString {
+            for (v in engine.dsp.levels.window(count.coerceIn(1, 512), SystemClock.elapsedRealtime(), 700)) {
+                if (v < 10) append('0')
+                append(v)
             }
         }
 
-        // Cover picture for the notification, lock screen and island, drawn by the page per mode.
         @JavascriptInterface
-        fun setArt(pngBase64: String) {
-            runOnUiThread { PlaybackService.setArtBase64(pngBase64) }
+        fun cmd(name: String, arg: String) {
+            runOnUiThread { if (name == "pick") pickFolder() else engine.command(name, arg) }
         }
     }
 
-    // Keep the page awake when the app is in the background or the screen is off:
-    // the WebView is never paused and is told it is still visible, so its timers keep scheduling music.
-    override fun onPause() {
-        super.onPause()
-        web.dispatchWindowVisibilityChanged(View.VISIBLE)
+    private fun js(code: String) { if (visible) web.evaluateJavascript(code, null) }
+    override fun onState() = js("window.__dtState&&__dtState()")
+    override fun onLibrary() = js("window.__dtLibrary&&__dtLibrary()")
+    override fun onTick() = js("window.__dtTick&&__dtTick(${engine.tick()})")
+
+    private fun pickFolder() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        if (Build.VERSION.SDK_INT >= 26) i.putExtra(
+            DocumentsContract.EXTRA_INITIAL_URI,
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
+        )
+        try {
+            startActivityForResult(i, PICK)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Máy này không mở được bảng chọn thư mục", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != PICK || resultCode != RESULT_OK || uri == null) return
+        val old = contentResolver.persistedUriPermissions.map { it.uri }.filter { it != uri }
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Android không cho đọc thư mục này, hãy chọn thư mục khác", Toast.LENGTH_LONG).show()
+            return
+        }
+        for (u in old) try { contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        engine.setFolder(uri, folderName(uri))
+    }
+
+    private fun folderName(uri: Uri): String {
+        val id = DocumentsContract.getTreeDocumentId(uri)
+        return id.substringAfterLast(':').trimEnd('/').substringAfterLast('/').ifEmpty { "Thư mục nhạc" }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        web.onResume()
+        engine.add(this)
+        engine.rescanIfStale()
+        js("window.__dtLibrary&&__dtLibrary();window.__dtState&&__dtState()")
     }
 
     override fun onStop() {
+        visible = false
+        engine.remove(this)
+        web.onPause()
         super.onStop()
-        web.dispatchWindowVisibilityChanged(View.VISIBLE)
     }
 
-    @Deprecated("Back keeps the music playing, like a music player")
+    // Back closes an open sheet first, and otherwise keeps the music playing in the background.
+    @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        moveTaskToBack(true)
+        web.evaluateJavascript("!!(window.__dtBack&&__dtBack())") { if (it != "true") moveTaskToBack(true) }
     }
 
     override fun onDestroy() {
-        try { unregisterReceiver(cmdReceiver) } catch (_: Exception) {}
-        stopService(Intent(this, PlaybackService::class.java))
+        engine.remove(this)
         web.destroy()
         super.onDestroy()
     }
+
+    private companion object { const val PICK = 7 }
 }

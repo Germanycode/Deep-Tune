@@ -2,7 +2,8 @@ name: Build APK
 
 on:
   push:
-    branches: [deep-tune]
+    # deep-tune makes a release; a claude/ branch only builds and tests
+    branches: [deep-tune, "claude/**"]
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,11 @@ jobs:
           set -o pipefail
           gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
+      - name: Test
+        run: |
+          set -o pipefail
+          gradle :app:testReleaseUnitTest --no-daemon 2>&1 | tee test.log
+
       - run: cp app/build/outputs/apk/release/app-release.apk DeepTune.apk
 
       - uses: actions/upload-artifact@v4
@@ -44,6 +50,7 @@ jobs:
           path: DeepTune.apk
 
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/deep-tune'
         with:
           tag_name: deeptune-v1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
@@ -55,12 +62,17 @@ jobs:
         if: always()
         run: |
           cp build.log /tmp/build.log 2>/dev/null || echo "no build log" > /tmp/build.log
+          cp test.log /tmp/test.log 2>/dev/null || echo "no test log" > /tmp/test.log
+          rm -f /tmp/DeepTune.apk
+          if [ "$GITHUB_REF" != "refs/heads/deep-tune" ]; then cp DeepTune.apk /tmp/ 2>/dev/null || true; fi
           echo "${{ job.status }} run ${{ github.run_number }} $(date -u)" > /tmp/status.txt
           git config user.name "ci"
           git config user.email "ci@users.noreply.github.com"
           git checkout -q --orphan ci-log-tmp
           git rm -rfq --cached .
-          cp /tmp/build.log /tmp/status.txt .
-          git add -f build.log status.txt
+          cp /tmp/build.log /tmp/test.log /tmp/status.txt .
+          cp /tmp/DeepTune.apk . 2>/dev/null || true
+          git add -f build.log test.log status.txt
+          if [ -f /tmp/DeepTune.apk ]; then git add -f DeepTune.apk; fi
           git commit -qm "CI log ${{ github.run_number }}"
           git push -qf origin HEAD:deep-tune-ci

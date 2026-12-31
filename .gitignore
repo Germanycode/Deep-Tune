@@ -6,3 +6,5 @@ local.properties
 *.keystore
 .idea/
 *.iml
+build.log
+test.log
