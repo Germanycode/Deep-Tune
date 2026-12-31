@@ -55,6 +55,12 @@ async function pick(){
  if(!window.showDirectoryPicker)return pickPlain();
  let h;try{h=await window.showDirectoryPicker({id:'deep-tune',mode:'read',startIn:'music'})}
  catch(e){if(e.name==='AbortError')return;return pickPlain()}
+ return attach(h)}
+// A folder dropped onto the page works like one that was picked.
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',async e=>{e.preventDefault();const i=[...e.dataTransfer.items].find(x=>x.kind==='file');if(!i||!i.getAsFileSystemHandle)return;
+ const h=await i.getAsFileSystemHandle();if(h&&h.kind==='directory')attach(h)});
+async function attach(h){
  connect(h,h.name);
  try{await db('readwrite',s=>s.put(h,'folder'))}catch(e){notice='Trình duyệt không nhớ được thư mục, lần sau bạn chọn lại nhé.'}
  scan()}

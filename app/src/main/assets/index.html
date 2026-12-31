@@ -35,9 +35,9 @@
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent;min-height:100vh;position:relative}
 .aura{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-.aura i{position:absolute;width:70vmax;height:70vmax;border-radius:50%;opacity:var(--glow)}
-.aura i:first-child{background:radial-gradient(circle,var(--acc),transparent 68%);left:-22vmax;top:-30vmax}
-.aura i:last-child{background:radial-gradient(circle,var(--acc2),transparent 68%);right:-28vmax;bottom:-36vmax;opacity:calc(var(--glow)*.7)}
+.aura i{position:absolute;width:100vmax;height:100vmax;border-radius:50%;opacity:var(--glow)}
+.aura i:first-child{background:radial-gradient(closest-side,color-mix(in srgb,var(--acc) 60%,transparent),color-mix(in srgb,var(--acc) 38%,transparent) 28%,color-mix(in srgb,var(--acc) 17%,transparent) 52%,color-mix(in srgb,var(--acc) 5%,transparent) 76%,transparent);left:-30vmax;top:-38vmax}
+.aura i:last-child{background:radial-gradient(closest-side,color-mix(in srgb,var(--acc2) 60%,transparent),color-mix(in srgb,var(--acc2) 38%,transparent) 28%,color-mix(in srgb,var(--acc2) 17%,transparent) 52%,color-mix(in srgb,var(--acc2) 5%,transparent) 76%,transparent);right:-34vmax;bottom:-42vmax;opacity:calc(var(--glow)*.7)}
 .band{padding-inline:max(5vw,16px);max-width:1240px;margin-inline:auto}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -298,7 +298,8 @@ function ui(){
  text($('#tmeta'),g?I.meta:st.artist||'');
  const hz=g?I.rate:st.rate;text($('#rd'),st.mod?`${hz.toFixed(hz<10&&hz%1?1:0)} Hz · ${bandName(hz)}`:g?'Không điều biến':'Nhạc gốc');
  $('#heart').hidden=!g&&!st.id;$('#heart').setAttribute('aria-pressed',g?I.saved:!!st.fav);
- for(const id of['seekRow','shuffle','prev','one','open'])$('#'+id).hidden=g;
+ for(const id of['seekRow','shuffle','one','open'])$('#'+id).hidden=g;
+ $('#prev').style.visibility=g?'hidden':'';
  for(const e of document.querySelectorAll('.cell.gen'))e.hidden=!g;
  const lab=st.playing?'Tạm dừng':'Phát';if($('#play').getAttribute('aria-label')!==lab){$('#play').setAttribute('aria-label',lab);$('#pico').innerHTML=st.playing?ICON.pause:ICON.play}
  $('#shuffle').setAttribute('aria-pressed',!!st.shuffle);$('#one').setAttribute('aria-pressed',!!st.one);
