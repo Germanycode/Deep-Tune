@@ -12,7 +12,7 @@ App **không kèm bài hát nào**. Mỗi người dùng gắn thư mục nhạc
 
 ## Cài trên điện thoại
 
-1. Tải `DeepTune.apk`, mở file, cho phép "Cài ứng dụng không rõ nguồn gốc" khi Android hỏi.
+1. Tải `DeepTune.apk` ở mục **Releases**, mở file, cho phép "Cài ứng dụng không rõ nguồn gốc" khi Android hỏi.
 2. Mở Deep Tune, cho phép thông báo (để nhạc chạy nền).
 3. Muốn nghe nhạc của mình: chép thư mục nhạc vào mục **Music**, bấm **Thư mục của bạn** rồi chọn nó.
 
@@ -40,4 +40,10 @@ Trên Xiaomi, nếu không thấy đảo quanh camera: Cài đặt > Thông báo
 - `assets/index.html`: giao diện chung. `assets/gen.js`: nhạc có sẵn, chạy trong trang.
 - `pc/`: trình phát của bản máy tính, cùng các lệnh với `Engine.kt`. Kiểm tra: `node pc/test.mjs`.
 
-Mỗi lần push lên nhánh `deep-tune`, GitHub Actions build APK và tạo bản phát hành mới. Nhánh `claude/**` chỉ build và chạy kiểm tra. Tiến độ đang làm: `TIEN-DO.md`.
+## Build và phát hành
+
+Mỗi lần push, GitHub Actions build APK, gộp bản máy tính và chạy kiểm tra, **không tự phát hành**. Muốn ra bản mới: mở tab **Actions**, chọn **Build APK**, bấm **Run workflow**, tick ô phát hành, rồi vào **Releases** xem bản nháp và tự bấm đăng.
+
+Khóa ký nằm trong Secrets của kho này: `KEYSTORE_B64` và `KEYSTORE_PASS`. Thiếu khóa thì APK ký tạm, mỗi lần build một khóa khác nên không cài đè được.
+
+Tiến độ đang làm: `TIEN-DO.md`.

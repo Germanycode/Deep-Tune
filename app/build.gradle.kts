@@ -14,8 +14,9 @@ android {
         applicationId = "io.github.germanycode.deeptune"
         minSdk = 24
         targetSdk = 34
-        versionCode = run
-        versionName = "1.0.$run"
+        // Above every build from the first repository, whose numbers ended at 14.
+        versionCode = 100 + run
+        versionName = "1.1.$run"
     }
 
     signingConfigs {

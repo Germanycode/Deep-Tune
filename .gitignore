@@ -8,3 +8,5 @@ local.properties
 *.iml
 build.log
 test.log
+DeepTune.apk
+Deep-Tune.html
