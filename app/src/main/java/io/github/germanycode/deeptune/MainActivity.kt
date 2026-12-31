@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -18,8 +19,9 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
 
-// The screen: one page that shows what the Engine is doing and sends it commands. It has no part
-// in making sound, so it stops completely as soon as it is not visible.
+// The screen: one page that shows what the Engine is doing and sends it commands. While songs from
+// a folder play it has no part in the sound and sleeps as soon as it is not visible. The built-in
+// music is composed inside the page, so for that it stays awake in the background.
 class MainActivity : Activity(), Engine.Listener {
 
     private lateinit var web: WebView
@@ -41,6 +43,7 @@ class MainActivity : Activity(), Engine.Listener {
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        web.settings.mediaPlaybackRequiresUserGesture = false
         web.settings.allowFileAccess = false
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -75,8 +78,14 @@ class MainActivity : Activity(), Engine.Listener {
         }
     }
 
-    private fun js(code: String) { if (visible) web.evaluateJavascript(code, null) }
-    override fun onState() = js("window.__dtState&&__dtState()")
+    private fun js(code: String) { if (visible || !asleep) web.evaluateJavascript(code, null) }
+    private var asleep = false
+
+    override fun onState() {
+        // Settling here also covers a folder that disappears while the app is in the background.
+        settle()
+        js("window.__dtState&&__dtState()")
+    }
     override fun onLibrary() = js("window.__dtLibrary&&__dtLibrary()")
     override fun onTick() = js("window.__dtTick&&__dtTick(${engine.tick()})")
 
@@ -118,17 +127,31 @@ class MainActivity : Activity(), Engine.Listener {
     override fun onStart() {
         super.onStart()
         visible = true
-        web.onResume()
+        settle()
+        js("window.__dtShown&&__dtShown(true)")
         engine.add(this)
         engine.rescanIfStale()
         js("window.__dtLibrary&&__dtLibrary();window.__dtState&&__dtState()")
     }
 
     override fun onStop() {
-        visible = false
-        engine.remove(this)
-        web.onPause()
         super.onStop()
+        visible = false
+        web.evaluateJavascript("window.__dtShown&&__dtShown(false)", null)
+        settle()
+    }
+
+    // Sleep, or keep composing in the background: the page is then told it is still visible, so
+    // its timers keep running.
+    private fun settle() {
+        val sleep = !visible && engine.source != "gen"
+        if (sleep != asleep) { asleep = sleep; if (sleep) web.onPause() else web.onResume() }
+        if (!visible && !sleep) web.dispatchWindowVisibilityChanged(View.VISIBLE)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (engine.source == "gen") web.dispatchWindowVisibilityChanged(View.VISIBLE)
     }
 
     // Back closes an open sheet first, and otherwise keeps the music playing in the background.
@@ -139,6 +162,7 @@ class MainActivity : Activity(), Engine.Listener {
 
     override fun onDestroy() {
         engine.remove(this)
+        engine.screenGone()
         web.destroy()
         super.onDestroy()
     }

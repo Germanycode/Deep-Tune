@@ -114,6 +114,12 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;bac
 select{appearance:none;-webkit-appearance:none;border:0;background:var(--surf2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center;border-radius:12px;padding:8px 34px 8px 12px;min-height:40px;font-size:15px;width:100%}
 select option{background:var(--bg);color:var(--ink)}
 
+.saved{padding-bottom:22px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.saved[hidden]{display:none}
+.chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--surf);overflow:hidden}
+.chip button{border:0;background:transparent;padding:8px 12px;min-height:40px;display:flex;gap:8px;align-items:baseline;font-weight:500}
+.chip small{font-size:12px;color:var(--mute);font-weight:400}
+.chip button+button{color:var(--mute);padding:8px 12px 8px 4px;font-size:16px}
 .adv{margin-bottom:36px}
 .adv summary{list-style:none;display:inline-flex;gap:8px;align-items:center;min-height:42px;padding:0 16px;border:1px solid var(--line);background:var(--surf);border-radius:999px;color:var(--mute);font-weight:500;cursor:pointer}
 .adv summary::-webkit-details-marker{display:none}
@@ -126,6 +132,7 @@ select option{background:var(--bg);color:var(--ink)}
 .two{display:flex;gap:8px;flex-wrap:wrap}
 [hidden]{display:none!important}
 .stage .ic{position:absolute;right:14px;bottom:14px;width:46px;height:46px}
+#src{width:min(420px,100%);margin-inline:auto;border-radius:16px;padding:4px}
 .seek{display:grid;grid-template-columns:44px 1fr 44px;gap:10px;align-items:center;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .seek.long{grid-template-columns:58px 1fr 58px}
 .seek span:last-child{text-align:right}
@@ -185,7 +192,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </section></div>
 
 <section class="band ctl" aria-label="Điều khiển">
-  <div class="empty glass" id="empty" hidden><b id="eh"></b><p id="ep"></p><button class="btn go" id="eb"></button></div>
+  <div class="seg glass" id="src" role="group" aria-label="Nguồn nhạc"><button data-v="gen">Nhạc có sẵn</button><button data-v="folder">Thư mục của bạn</button></div>
+  <div class="empty glass" id="empty" hidden><b id="eh"></b><p id="ep"></p><div class="two"><button class="btn go" id="eb"></button><button class="btn" id="eb2">Quét lại</button></div></div>
   <div class="seek" id="seekRow"><span id="pos">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Vị trí trong bài"><span id="dur">0:00</span></div>
   <div class="transport">
     <button class="ic" id="shuffle" aria-label="Trộn bài" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M16 4h5v5h-2V7.4l-4.3 4.3-1.4-1.4L17.6 6H16zM3 6h4.2l11.4 12H16v2h5v-5h-2v1.5L8.1 4H3zM3 18v2h5.1l4-4.2-1.4-1.4L7.2 18z"/></svg></button>
@@ -200,15 +208,19 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <div class="cell"><div class="ch"><span class="cap">Điều biến</span><button class="sw" id="mod" role="switch" aria-checked="false" aria-label="Điều biến"><i></i></button></div><div class="seg" id="nel" aria-label="Cường độ"><button data-v="0">Nhẹ</button><button data-v="1">Vừa</button><button data-v="2">Mạnh</button></div></div>
     <div class="cell"><div class="ch"><span class="cap">Hẹn giờ</span></div><div class="seg" id="tm"><button data-v="interval">Làm / nghỉ</button><button data-v="count">Đếm ngược</button><button data-v="none">Tự do</button></div><div class="steps" id="steps"></div></div>
     <div class="cell"><div class="ch"><span class="cap">Âm lượng</span></div><div class="rng"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Âm lượng"></div></div>
-    <div class="cell"><div class="ch"><span class="cap">Âm nền</span></div><select id="tex" aria-label="Âm nền"><option value="none">Không</option><option value="pink">Pink noise</option><option value="brown">Brown noise</option><option value="rain">Mưa</option><option value="ocean">Sóng biển</option><option value="vinyl">Đĩa than</option></select><div class="rng"><input type="range" id="noise" min="0" max="1" step="0.01" aria-label="Mức âm nền"></div></div>
+    <div class="cell"><div class="ch"><span class="cap">Âm nền</span></div><select id="tex" aria-label="Âm nền"><option value="auto">Tự động</option><option value="none">Không</option><option value="pink">Pink noise</option><option value="brown">Brown noise</option><option value="rain">Mưa</option><option value="ocean">Sóng biển</option><option value="vinyl">Đĩa than</option></select><div class="rng"><input type="range" id="noise" min="0" max="1" step="0.01" aria-label="Mức âm nền"></div></div>
   </div>
 </section>
 
+<div class="band saved" id="savedRow" hidden><div class="saved" id="saved" style="padding:0"></div></div>
 <details class="band adv">
   <summary><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>Thư mục và nâng cao</summary>
   <div class="panel">
     <div class="cell"><span class="cap">Thư mục nhạc</span><span id="fname"></span><div class="two"><button class="btn" id="pick">Đổi thư mục</button><button class="btn" id="rescan">Quét lại</button></div></div>
+    <div class="cell gen"><span class="cap">Tự đổi biến thể</span><select id="tl" aria-label="Tự đổi biến thể"><option value="0">Tắt</option><option value="8">8 phút</option><option value="12">12 phút</option><option value="20">20 phút</option></select></div>
     <div class="cell"><span class="cap">Dải điều biến</span><select id="bandSel" aria-label="Dải điều biến"><option value="mid">200 Hz – 1 kHz</option><option value="full">Toàn dải</option></select></div>
+    <div class="cell gen"><span class="cap">Tốc độ điều biến</span><select id="kSel" aria-label="Tốc độ điều biến"><option value="auto">Tự động</option><option value="1">1 × nhịp</option><option value="4">4 × nhịp</option><option value="6">6 × nhịp</option><option value="8">8 × nhịp</option><option value="12">12 × nhịp</option><option value="16">16 × nhịp</option></select></div>
+    <div class="cell gen"><span class="cap">Trống</span><button class="sw" id="drums" role="switch" aria-checked="true" aria-label="Trống"><i></i></button></div>
   </div>
 </details>
 
@@ -222,12 +234,14 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <div class="two"><button class="btn go" value="save">Lưu</button><button class="btn" value="reset" id="nameReset">Lấy lại tên gốc</button><button class="btn" value="">Bỏ qua</button></div></form>
 </dialog>
 <span id="sw" style="color:var(--acc);display:none"></span><span id="sw2" style="color:var(--ink);display:none"></span><span id="sw3" style="color:var(--acc2);display:none"></span>
+<script src="gen.js"></script>
 <!--engine-->
 <script>
 {
 // This page only shows what the player is doing and sends it commands. The player is "Android"
-// (Engine.kt) in the phone app and pc/engine.js in the computer version; both answer the same calls.
-const $=s=>document.querySelector(s),App=window.Android,PC=!!window.DeepTunePC;
+// (Engine.kt) in the phone app and pc/engine.mjs in the computer version; both answer the same
+// calls. The built-in music sounds inside this page (gen.js), but the player starts and stops it.
+const $=s=>document.querySelector(s),App=window.Android,PC=!!window.DeepTunePC,Gen=window.DeepTuneGen;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MODES={deep:'Deep Work',learn:'Learning',light:'Light Work',relax:'Relax',med:'Meditate',sleep:'Deep Sleep'};
 const cmd=(n,a='')=>App.cmd(n,typeof a==='string'?a:JSON.stringify(a));
@@ -253,9 +267,11 @@ function seekbar(){
  text($('#pos'),fmt(Math.floor(tk.pos/1000)));text($('#dur'),tk.dur?fmt(Math.floor(tk.dur/1000)):'');
  $('#seekRow').classList.toggle('long',tk.dur>=3.6e6);
 }
-window.__dtTick=t=>{tk=t;clock();seekbar()};
+window.__dtTick=t=>{tk=t;if(gen())Gen.level(t.lvl);if(!shown)return;clock();seekbar()};
 
 // ---------- state
+const gen=()=>st.source!=='folder';
+let shown=true,wantFolder=false,sent='';
 const ICON={play:'<path d="M8 5.2v13.6L19 12z"/>',pause:'<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/>'};
 const bandName=r=>r<4?'delta':r<8?'theta':r<12?'alpha':r<30?'beta':'gamma';
 $('#modes').innerHTML=Object.entries(MODES).map(([k,n])=>`<button data-m="${k}">${n}</button>`).join('');
@@ -266,6 +282,8 @@ function steps(){
  if(k===stepsKey)return;stepsKey=k;
  $('#steps').innerHTML=a.map(([k,l,d])=>`<div class="stp"><button data-k="${k}" data-d="${-d}" aria-label="Giảm">−</button><span><b>${st[k]}</b><small>${l}</small></span><button data-k="${k}" data-d="${d}" aria-label="Tăng">+</button></div>`).join('')}
 function pills(){
+ if(gen()){const m=Gen.moods(),k=JSON.stringify(m);if(k===pillKey)return;pillKey=k;$('#moods').hidden=false;
+  $('#moods').innerHTML=m.map(([v,n,on])=>`<button data-s="${v}" aria-pressed="${on}">${esc(n)}</button>`).join('');return}
  const fav=lib.songs.some(s=>s[5]),dirs=lib.dirs.length>1?lib.dirs:[];
  const a=[['all','Tất cả'],...(fav?[['fav','Đã thích']]:[]),...dirs.map(d=>['dir:'+d,d?d.split('/').pop():st.folder||'Ngoài cùng'])];
  const k=JSON.stringify([a,st.filter]);if(k===pillKey)return;pillKey=k;
@@ -274,28 +292,48 @@ function pills(){
 function ui(){
  if(document.documentElement.dataset.g!==st.g){document.documentElement.dataset.g=st.g;colors()}
  press('#modes button',b=>b.dataset.m===st.mode);press('#nel button',b=>+b.dataset.v===st.nel);press('#tm button',b=>b.dataset.v===st.tm);
- const need=!st.hasFolder||st.lost||st.ask,none=!need&&!st.total&&!st.scanning;
- text($('#tname'),st.name||(need?'Chưa có thư mục nhạc':st.scanning&&!st.total?'Đang tìm bài…':'Chọn một bài để nghe'));
- text($('#tmeta'),st.artist||'');
- text($('#rd'),st.mod?`${st.rate} Hz · ${bandName(st.rate)}`:'Nhạc gốc');
- $('#heart').hidden=!st.id;$('#heart').setAttribute('aria-pressed',!!st.fav);
+ const g=gen(),I=g?Gen.info():null,bad=st.preferred==='folder'?st.problem:'';if(st.source==='folder')wantFolder=false;
+ press('#src button',b=>b.dataset.v===(g?'gen':'folder'));
+ text($('#tname'),g?I.name:st.name||(st.scanning&&!st.total?'Đang tìm bài…':'Chọn một bài để nghe'));
+ text($('#tmeta'),g?I.meta:st.artist||'');
+ const hz=g?I.rate:st.rate;text($('#rd'),st.mod?`${hz.toFixed(hz<10&&hz%1?1:0)} Hz · ${bandName(hz)}`:g?'Không điều biến':'Nhạc gốc');
+ $('#heart').hidden=!g&&!st.id;$('#heart').setAttribute('aria-pressed',g?I.saved:!!st.fav);
+ for(const id of['seekRow','shuffle','prev','one','open'])$('#'+id).hidden=g;
+ for(const e of document.querySelectorAll('.cell.gen'))e.hidden=!g;
  const lab=st.playing?'Tạm dừng':'Phát';if($('#play').getAttribute('aria-label')!==lab){$('#play').setAttribute('aria-label',lab);$('#pico').innerHTML=st.playing?ICON.pause:ICON.play}
  $('#shuffle').setAttribute('aria-pressed',!!st.shuffle);$('#one').setAttribute('aria-pressed',!!st.one);
  $('#mod').setAttribute('aria-checked',!!st.mod);
  for(const[id,v]of[['vol',st.vol],['noise',st.noise]]){const e=$('#'+id);if(document.activeElement!==e||!held)e.value=v;fill(e)}
  $('#tex').value=st.tex;$('#bandSel').value=st.band;
- $('#note').hidden=!st.notice;text($('#note'),st.notice||'');
+ if(g){$('#tl').value=String(Gen.get('tl'));$('#kSel').value=Gen.get('k');$('#drums').setAttribute('aria-checked',Gen.get('drums'))}
+ savedRow(g);
+ const note=st.notice||(g&&I.note)||'';$('#note').hidden=!note;text($('#note'),note);
  text($('#total'),st.scanning?`Đang quét… ${st.total||''}`:st.total?`${st.queue===st.total?'':st.queue+' / '}${st.total} bài`:'');
- $('#open').hidden=need||none;
- text($('#fname'),st.hasFolder?`${st.folder} · ${st.total} bài`:'Chưa chọn');$('#pick').textContent=st.hasFolder?'Đổi thư mục':'Chọn thư mục';$('#rescan').hidden=!st.hasFolder;
- $('#empty').hidden=!(need||none);
- if(need||none){
-  text($('#eh'),st.ask?`Mở lại thư mục ${st.folder}`:st.lost?'Không đọc được thư mục nhạc':none?`Không thấy bài nào trong ${st.folder}`:'Chọn thư mục nhạc của bạn');
-  text($('#ep'),st.ask?'Trình duyệt cần bạn cho phép đọc lại. Bấm nút rồi chọn "Cho phép mỗi lần truy cập" để lần sau khỏi hỏi.':st.lost?'Thư mục có thể đã bị đổi tên hoặc chuyển chỗ. Hãy chọn lại, tên bài bạn đã sửa vẫn còn.':none?'Chép file nhạc vào thư mục này rồi quét lại, hoặc chọn thư mục khác.':PC?'Chỉ cần chọn một lần. Bài mới bạn thêm vào thư mục sẽ tự hiện ra.':'Chép thư mục nhạc vào mục Music của điện thoại, rồi chọn thư mục đó ở đây. Chỉ cần chọn một lần, bài mới bạn chép thêm sẽ tự hiện ra.');
-  text($('#eb'),st.ask?'Mở lại thư mục':'Chọn thư mục');$('#eb').dataset.c=st.ask?'reopen':'pick'}
+ text($('#fname'),st.hasFolder?`${st.folder} · ${st.total} bài`:'Chưa chọn');text($('#pick'),st.hasFolder?'Đổi thư mục':'Chọn thư mục');$('#rescan').hidden=!st.hasFolder;
+ const open=!!bad||(wantFolder&&!st.hasFolder);$('#empty').hidden=!open;
+ if(open){
+  text($('#eh'),bad==='ask'?`Mở lại thư mục ${st.folder}`:bad==='lost'?`Không đọc được thư mục ${st.folder}`:bad==='empty'?`Không thấy bài nào trong ${st.folder}`:'Gắn thư mục nhạc của bạn');
+  text($('#ep'),bad==='ask'?'Trình duyệt cần bạn cho phép đọc lại. Bấm nút rồi chọn "Cho phép mỗi lần truy cập" để lần sau khỏi hỏi.'
+   :bad==='lost'?'Thư mục có thể đã bị đổi tên, chuyển chỗ hoặc mất quyền đọc, nên app đang dùng nhạc có sẵn. Chọn lại thư mục thì tên bài bạn đã sửa vẫn còn.'
+   :bad==='empty'?'App đang dùng nhạc có sẵn. Chép file nhạc vào thư mục này rồi quét lại, hoặc chọn thư mục khác.'
+   :PC?'App phát thẳng các bài nằm trên máy bạn, không tải đi đâu. Chỉ cần chọn một lần, bài mới thêm vào thư mục sẽ tự hiện ra.'
+   :'App phát thẳng các bài nằm trên máy bạn, không tải đi đâu. Chép thư mục nhạc vào mục Music của điện thoại rồi chọn nó ở đây. Chỉ cần chọn một lần, bài mới sẽ tự hiện ra.');
+  text($('#eb'),bad==='ask'?'Mở lại thư mục':'Chọn thư mục');$('#eb').dataset.c=bad==='ask'?'reopen':'pick';$('#eb2').hidden=bad!=='empty'&&bad!=='lost'}
  steps();pills();mark();
 }
-window.__dtState=()=>{st=JSON.parse(App.state());tk=st.t||tk;clock();seekbar();ui();if(!st.playing)still()};
+function savedRow(g){
+ const a=g?Gen.saved():[],k=JSON.stringify(a);if(k===savedKey)return;savedKey=k;$('#savedRow').hidden=!a.length;
+ $('#saved').innerHTML=a.map(([n,m],i)=>`<span class="chip"><button data-p="${i}">${esc(n)}<small>${esc(m)}</small></button><button data-d="${i}" aria-label="Xoá">×</button></span>`).join('')}
+let savedKey='';
+window.__dtState=()=>{
+ st=JSON.parse(App.state());tk=st.t||tk;
+ Gen.sync({...st,gen:gen()&&st.playing});
+ // the media card outside the page shows the name of the piece
+ if(gen()){const i=Gen.info(),k=i.name+i.kind;if(k!==sent){sent=k;cmd('gen',{name:i.name,kind:i.kind})}}
+ if(!shown)return;
+ clock();seekbar();ui();if(!st.playing)still()};
+Gen.listen(()=>{if(st.t)window.__dtState()});
+window.__dtShown=v=>{shown=v;if(v)window.__dtState()};
 
 // ---------- song sheet
 let drawn=null;
@@ -335,16 +373,22 @@ window.__dtBack=()=>{if($('#nameDlg').open){$('#nameDlg').close('');return true}
 
 // ---------- controls
 const on_=(sel,fn)=>$(sel).addEventListener('click',e=>{const b=e.target.closest('button');if(b)fn(b)});
-const ready=()=>st.hasFolder&&!st.lost&&!st.ask;
 on_('#modes',b=>cmd('mode',b.dataset.m));
-on_('#moods',b=>cmd('filter',b.dataset.f));
+on_('#moods',b=>b.dataset.s?Gen.setMood(b.dataset.s):cmd('filter',b.dataset.f));
+on_('#src',b=>{if(b.dataset.v==='gen'){wantFolder=false;cmd('source','gen')}else if(!st.hasFolder){wantFolder=true;ui()}else cmd('source','folder')});
+on_('#saved',b=>{if(b.dataset.d!=null)return Gen.forget(+b.dataset.d);const x=Gen.open(+b.dataset.p);if(!x)return;if(x.mode!==st.mode)cmd('mode',x.mode);if(!st.playing)cmd('play')});
+$('#heart').addEventListener('click',()=>gen()?Gen.heart():cmd('fav'));
+$('#drums').addEventListener('click',()=>Gen.set('drums',!Gen.get('drums')));
+$('#tl').addEventListener('change',e=>Gen.set('tl',+e.target.value));
+$('#kSel').addEventListener('change',e=>Gen.set('k',e.target.value));
+$('#eb2').addEventListener('click',()=>cmd('rescan'));
 on_('#nel',b=>cmd('nel',b.dataset.v));
 on_('#tm',b=>cmd('timer',b.dataset.v));
 const LIM={work:[5,180],brk:[1,60],count:[5,600]};
 on_('#steps',b=>{const k=b.dataset.k;st[k]=Math.max(LIM[k][0],Math.min(LIM[k][1],st[k]+ +b.dataset.d));cmd('minutes',{[k]:st[k]})});
-$('#play').addEventListener('click',()=>ready()?cmd('toggle'):cmd(st.ask?'reopen':'pick'));
+$('#play').addEventListener('click',()=>cmd('toggle'));
 $('#eb').addEventListener('click',()=>cmd($('#eb').dataset.c));
-for(const[id,c]of[['skip','next'],['prev','prev'],['shuffle','shuffle'],['one','one'],['mod','mod'],['heart','fav'],['pick','pick'],['rescan','rescan']])$('#'+id).addEventListener('click',()=>cmd(c));
+for(const[id,c]of[['skip','next'],['prev','prev'],['shuffle','shuffle'],['one','one'],['mod','mod'],['pick','pick'],['rescan','rescan']])$('#'+id).addEventListener('click',()=>cmd(c));
 $('#tex').addEventListener('change',e=>cmd('tex',e.target.value));
 $('#bandSel').addEventListener('change',e=>cmd('band',e.target.value));
 let held=false;addEventListener('pointerdown',()=>held=true);for(const t of['pointerup','pointercancel'])addEventListener(t,()=>held=false);
@@ -354,6 +398,7 @@ $('#seek').addEventListener('change',e=>{dragging=false;tk={...tk,pos:e.target.v
 document.addEventListener('keydown',e=>{
  if(e.target.closest('input,select,dialog')||e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.code==='Space'&&!e.target.closest('button,summary')){e.preventDefault();$('#play').click()}
+ else if(gen()){if(e.key==='n'||e.key==='N')cmd('next')}
  else if(e.code==='ArrowRight')cmd('seek',String(tk.pos+10000));
  else if(e.code==='ArrowLeft')cmd('seek',String(Math.max(0,tk.pos-10000)));
  else if(e.key==='n'||e.key==='N')cmd('next');
@@ -375,13 +420,13 @@ function wave(a){
 const rest=Array.from({length:N},(_,i)=>{const x=i/N;return(.30+.22*Math.sin(x*21)*Math.sin(x*6.5+1))*(.75+.25*Math.sin(i*2.4))});
 function still(){if(!running&&cv.clientWidth)wave(rest)}
 function frame(now){
- if(!st.playing||document.hidden){running=false;still();return}
+ if(!st.playing||document.hidden||!shown){running=false;if(shown)still();return}
  requestAnimationFrame(frame);
  if(now-last<(calm?250:30))return;last=now;
- const s=App.levels(N);if(s.length<N*2)return;
- const a=new Array(N);let pk=.25;for(let i=0;i<N;i++){a[i]=(s.charCodeAt(i*2)*10+s.charCodeAt(i*2+1)-528)/99;if(a[i]>pk)pk=a[i]}
+ let a;if(gen())a=Gen.levels(N);else{const s=App.levels(N);if(s.length===N*2){a=new Array(N);for(let i=0;i<N;i++)a[i]=(s.charCodeAt(i*2)*10+s.charCodeAt(i*2+1)-528)/99}}
+ if(!a)return;let pk=.25;for(let i=0;i<N;i++)if(a[i]>pk)pk=a[i];
  for(let i=0;i<N;i++)a[i]/=pk;wave(a)}
-const run=()=>{if(st.playing&&!running&&!document.hidden){running=true;requestAnimationFrame(frame)}};
+const run=()=>{if(st.playing&&!running&&!document.hidden&&shown){running=true;requestAnimationFrame(frame)}};
 const s0=window.__dtState;window.__dtState=()=>{s0();run()};
 document.addEventListener('visibilitychange',run);
 new ResizeObserver(size).observe(cv);
@@ -389,7 +434,7 @@ new MutationObserver(colors).observe(document.documentElement,{attributes:true,a
 
 window.__dtLibrary();window.__dtState();
 // Mode, timer and background noise chosen in version 1.0.6 move over once.
-if(!PC&&!st.imported){let o={};try{o=JSON.parse(localStorage.getItem('deeptune')||'{}')}catch(e){}cmd('import',{mode:o.mode,tm:o.tm,work:o.work,brk:o.brk,count:o.count,noise:o.noise,tex:o.tex})}
+if(!PC&&!st.imported){let o={};try{o=JSON.parse(localStorage.getItem('deeptune')||'{}')}catch(e){}cmd('import',{mode:o.mode,tm:o.tm,work:o.work,brk:o.brk,count:o.count,noise:o.noise,tex:o.tex,band:o.band,mod:o.mod,nel:o.nel})}
 }
 </script>
 </body>

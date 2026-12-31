@@ -162,9 +162,9 @@ class PlaybackService : Service(), Engine.Listener {
 
     private fun refresh() {
         val playing = engine.playing
-        val song = engine.current
-        val name = song?.name ?: "Deep Tune"
-        val sub = listOf(song?.artist.orEmpty(), engine.mode.name).filter { it.isNotEmpty() }.joinToString(" · ")
+        val songs = engine.source == "folder"
+        val name = engine.title
+        val sub = engine.subtitle
         val cover = cover(engine.mode.group)
         val length = engine.durationMs
 
@@ -173,18 +173,19 @@ class PlaybackService : Service(), Engine.Listener {
                 .setActions(
                     PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
                         PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO or
-                        PlaybackStateCompat.ACTION_STOP
+                        PlaybackStateCompat.ACTION_STOP or
+                        // The built-in music has no previous piece and no position to go to.
+                        (if (songs) PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO else 0L)
                 )
                 .setState(
                     if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED,
-                    engine.positionMs, if (playing) 1f else 0f
+                    if (songs) engine.positionMs else PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f
                 )
                 .build()
         )
 
         // Volume, timer and list changes do not touch the card, so it is not drawn again for them.
-        val now = "$name|$sub|${engine.mode.group}|$length|$playing"
+        val now = "$name|$sub|${engine.mode.group}|$length|$playing|$songs"
         if (now == card && foreground) return
         card = now
 
@@ -205,7 +206,7 @@ class PlaybackService : Service(), Engine.Listener {
         else
             NotificationCompat.Action(R.drawable.ic_play, "Phát", button("play", 2))
 
-        val notification = NotificationCompat.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setLargeIcon(cover)
             .setContentTitle(name)
@@ -220,14 +221,15 @@ class PlaybackService : Service(), Engine.Listener {
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(R.drawable.ic_prev, "Bài trước", button("prev", 6))
+        if (songs) builder.addAction(R.drawable.ic_prev, "Bài trước", button("prev", 6))
+        val notification = builder
             .addAction(toggle)
-            .addAction(R.drawable.ic_next, "Bài sau", button("next", 3))
+            .addAction(R.drawable.ic_next, "Bài khác", button("next", 3))
             .addAction(R.drawable.ic_close, "Tắt", button("stop", 4))
             .setStyle(
                 androidx.media.app.NotificationCompat.MediaStyle()
                     .setMediaSession(session.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
+                    .setShowActionsInCompactView(*(if (songs) intArrayOf(0, 1, 2) else intArrayOf(0, 1)))
                     .setShowCancelButton(true)
                     .setCancelButtonIntent(button("stop", 4))
             )

@@ -111,7 +111,7 @@ object Titles {
 
     private fun calm(s: String): String {
         val l = s.filter { it.isLetter() }
-        if (l.length < 9 || !s.contains(' ') || l.any { it.isLowerCase() }) return s
+        if (l.length < 6 || !s.contains(' ') || l.any { it.isLowerCase() }) return s
         return s.split(' ').joinToString(" ") { w ->
             if (w.filter { it.isLetterOrDigit() || it == '-' || it == '&' } in KEEP_UPPER) w
             else {

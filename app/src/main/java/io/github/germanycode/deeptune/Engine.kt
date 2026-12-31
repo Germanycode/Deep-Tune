@@ -1,12 +1,20 @@
 package io.github.germanycode.deeptune
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.media.AudioAttributesCompat
+import androidx.media.AudioFocusRequestCompat
+import androidx.media.AudioManagerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -28,9 +36,13 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-// Everything that plays: the song queue, the player, the session timer and the spoken cues.
-// It lives as long as the app's process and needs no screen, so the page can sleep while music
-// plays. The page and the system media card only show what it says and send it commands.
+// Conducts the music: what plays, in which order, and the work blocks and modes around it.
+// There are two sources of music, and the app brings no song files of its own:
+//  - "folder": songs from a folder the person connects, played by the native player here. It needs
+//    no screen, so the page sleeps while they play.
+//  - "gen": the built-in music, which the page composes as it plays (assets/gen.js). This is what
+//    plays until a folder is connected, and whenever the folder cannot be used.
+// The page and the system media card only show what the Engine says and send it commands.
 // All functions run on the main thread unless they say otherwise.
 @androidx.annotation.OptIn(UnstableApi::class)
 class Engine private constructor(private val app: Context) {
@@ -42,19 +54,9 @@ class Engine private constructor(private val app: Context) {
         const val RESUME_WINDOW_MS = 30 * 60 * 1000L
         private const val TICK_MS = 250L
         private const val RESCAN_AFTER_MS = 15_000L
-        private val MODES = mapOf(
-            // name, colour group, modulation rate (Hz), strength, timer, work, break, countdown
-            "deep" to Mode("Deep Work", "focus", 16f, 1f, "interval", 35, 5, 60),
-            "learn" to Mode("Learning", "focus", 15f, 1f, "interval", 25, 5, 50),
-            "light" to Mode("Light Work", "focus", 14f, .9f, "interval", 45, 10, 60),
-            "relax" to Mode("Relax", "relax", 10f, .8f, "none", 30, 5, 30),
-            "med" to Mode("Meditate", "med", 6f, .7f, "count", 30, 5, 15),
-            "sleep" to Mode("Deep Sleep", "sleep", 1f, .6f, "count", 30, 5, 45)
-        )
         private val DEPTH = floatArrayOf(.12f, .22f, .36f)
+        private val KINDS = setOf("interval", "count", "none")
     }
-
-    class Mode(val name: String, val group: String, val rate: Float, val strength: Float, val timer: String, val work: Int, val brk: Int, val count: Int)
 
     interface Listener {
         fun onState() {}
@@ -73,21 +75,26 @@ class Engine private constructor(private val app: Context) {
 
     // ---------- settings
 
-    var modeKey = prefs.getString("mode", "deep")!!.takeIf { it in MODES } ?: "deep"
+    var modeKey = prefs.getString("mode", "deep")!!.takeIf { it in Modes.all } ?: "deep"
         private set
-    val mode get() = MODES.getValue(modeKey)
-    private var modulate = prefs.getBoolean("mod", false)
-    private var strength = prefs.getInt("nel", 0).coerceIn(0, 2)
+    val mode get() = Modes.all.getValue(modeKey)
+    // The built-in music is made for the modulation; other people's songs play as they are
+    // unless the person turns it on. Each source keeps its own choice.
+    private val modulate = hashMapOf("gen" to prefs.getBoolean("modGen", true), "folder" to prefs.getBoolean("modFolder", false))
+    private val strength = hashMapOf("gen" to prefs.getInt("nelGen", 1).coerceIn(0, 2), "folder" to prefs.getInt("nelFolder", 0).coerceIn(0, 2))
     private var band = prefs.getString("band", "mid")!!
     private var volume = prefs.getFloat("vol", .8f)
     private var noise = prefs.getFloat("noise", .25f)
-    private var texture = prefs.getString("tex", "none")!!
-    private var timerKind = prefs.getString("tm", mode.timer)!!
-    private var work = prefs.getInt("work", mode.work)
-    private var brk = prefs.getInt("brk", mode.brk)
-    private var count = prefs.getInt("count", mode.count)
+    private var texture = prefs.getString("tex", "auto")!!
+    // Timer and song group the person chose, for each mode.
+    private val byMode = try { JSONObject(prefs.getString("byMode", "{}")!!) } catch (_: Exception) { JSONObject() }
+    private fun own() = byMode.optJSONObject(modeKey) ?: JSONObject().also { byMode.put(modeKey, it) }
+    private val timerKind get() = own().optString("tm", mode.timer)
+    private val work get() = own().optInt("work", mode.work)
+    private val brk get() = own().optInt("brk", mode.brk)
+    private val count get() = own().optInt("count", mode.count)
     private var repeatOne = prefs.getBoolean("one", false)
-    private var filter = prefs.getString("filter", "all")!!
+    private var preferred = prefs.getString("source", "gen")!!
     private var folder = prefs.getString("folder", "")!!
     private var folderName = prefs.getString("folderName", "")!!
     private val favourites = LinkedHashSet<String>().apply { addAll(jsonList("fav")) }
@@ -100,10 +107,12 @@ class Engine private constructor(private val app: Context) {
     } catch (_: Exception) { emptyList() }
 
     private fun saveSettings() {
-        prefs.edit().putString("mode", modeKey).putBoolean("mod", modulate).putInt("nel", strength).putString("band", band)
-            .putFloat("vol", volume).putFloat("noise", noise).putString("tex", texture).putString("tm", timerKind)
-            .putInt("work", work).putInt("brk", brk).putInt("count", count).putBoolean("one", repeatOne)
-            .putBoolean("shuffle", queue.shuffle).putString("filter", filter).putString("folder", folder).putString("folderName", folderName)
+        prefs.edit().putString("mode", modeKey).putString("band", band)
+            .putBoolean("modGen", modulate["gen"]!!).putBoolean("modFolder", modulate["folder"]!!)
+            .putInt("nelGen", strength["gen"]!!).putInt("nelFolder", strength["folder"]!!)
+            .putFloat("vol", volume).putFloat("noise", noise).putString("tex", texture)
+            .putString("byMode", byMode.toString()).putBoolean("one", repeatOne)
+            .putBoolean("shuffle", queue.shuffle).putString("source", preferred).putString("folder", folder).putString("folderName", folderName)
             .apply()
     }
 
@@ -115,6 +124,7 @@ class Engine private constructor(private val app: Context) {
     private var tracks: List<Track> = emptyList()
     private var songs: Map<String, Song> = emptyMap()
     private var sorted: List<Song> = emptyList()
+    private var dirs: List<String> = emptyList()
     private var scanning = false
     private var lost = false
     private var scannedAt = 0L
@@ -149,30 +159,65 @@ class Engine private constructor(private val app: Context) {
         tracks = list
         songs = l.songs
         sorted = l.sorted
+        dirs = sorted.map { it.track.dir }.distinct()
         applyFilter()
         publishLibrary()
+        chooseSource()
         publish()
     }
 
-    private fun filtered(): List<String> = when {
-        filter == "fav" -> sorted.filter { it.track.id in favourites }
-        filter.startsWith("dir:") -> filter.substring(4).let { d -> sorted.filter { it.track.dir == d } }
+    private fun filtered(f: String): List<String> = when {
+        f == "fav" -> sorted.filter { it.track.id in favourites }
+        f.startsWith("dir:") -> f.substring(4).let { d -> sorted.filter { it.track.dir == d } }
         else -> sorted
     }.map { it.track.id }
 
+    private var filter = "all"
+
+    // The songs for this mode: the group the person chose for it, or a subfolder with its name.
     private fun applyFilter() {
-        var ids = filtered()
-        if (ids.isEmpty() && filter != "all") { filter = "all"; ids = filtered() }
+        filter = own().optString("filter").ifEmpty { Modes.groupFor(modeKey, dirs) }
+        var ids = filtered(filter)
+        if (ids.isEmpty() && filter != "all") { filter = "all"; ids = filtered(filter) }
         queue.setList(ids)
         lineUp()
+    }
+
+    // ---------- which source plays
+
+    var source = "gen"
+        private set
+
+    // Why the connected folder is not playing: "lost", "empty" or nothing.
+    private val problem: String get() = when {
+        folder.isEmpty() -> ""
+        lost -> "lost"
+        !scanning && tracks.isEmpty() -> "empty"
+        else -> ""
+    }
+
+    // Called after anything that can change the answer. Music that was playing goes on from the
+    // other source.
+    private fun chooseSource() {
+        val now = if (preferred == "folder" && folder.isNotEmpty() && problem.isEmpty()) "folder" else "gen"
+        if (now == source) return
+        val going = wanted
+        if (source == "gen") stopGen() else player?.let { savePlace(); it.pause() }
+        source = now
+        applySound()
+        if (going) play()
+        publish()
     }
 
     fun setFolder(uri: Uri, name: String) {
         folder = uri.toString()
         folderName = name
+        preferred = "folder"
         lost = false
-        filter = "all"
+        for (k in Modes.all.keys) byMode.optJSONObject(k)?.remove("filter")
         saveSettings()
+        scanning = true
+        chooseSource()
         rescan(true)
     }
 
@@ -184,7 +229,9 @@ class Engine private constructor(private val app: Context) {
         if (folder.isEmpty()) return
         val root = Uri.parse(folder)
         if (app.contentResolver.persistedUriPermissions.none { it.uri == root && it.isReadPermission }) {
+            scanning = false
             lost = true
+            chooseSource()
             publish()
             return
         }
@@ -203,12 +250,13 @@ class Engine private constructor(private val app: Context) {
                     handler.post {
                         if (scanTurn.get() == turn) {
                             if (done) { scanning = false; scannedAt = SystemClock.elapsedRealtime() }
-                            if (l != null) show(list, if (names == renamed) l else arrange(list, renamed)) else publish()
+                            lost = false
+                            if (l != null) show(list, if (names == renamed) l else arrange(list, renamed)) else { chooseSource(); publish() }
                         }
                     }
                 }
             } catch (_: Exception) { fail = true }
-            if (fail) handler.post { if (scanTurn.get() == turn) { scanning = false; lost = true; publish() } }
+            if (fail) handler.post { if (scanTurn.get() == turn) { scanning = false; lost = true; chooseSource(); publish() } }
         }
     }
 
@@ -221,10 +269,14 @@ class Engine private constructor(private val app: Context) {
     private var notice = ""
 
     // Playing as the person sees it: not while a phone call holds the sound.
-    val playing: Boolean get() = player?.let { it.playWhenReady && it.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && it.playbackState != Player.STATE_IDLE } ?: false
-    val wanted: Boolean get() = player?.playWhenReady ?: false
-    val positionMs: Long get() = player?.takeIf { it.mediaItemCount > 0 }?.currentPosition?.coerceAtLeast(0) ?: savedPosition()
+    val playing: Boolean get() = if (source == "gen") genOn && !genHeld else
+        player?.let { it.playWhenReady && it.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && it.playbackState != Player.STATE_IDLE } ?: false
+    val wanted: Boolean get() = if (source == "gen") genOn else player?.playWhenReady ?: false
+    val title: String get() = if (source == "gen") genName else current?.name ?: "Deep Tune"
+    val subtitle: String get() = listOf(if (source == "gen") genKind else current?.artist.orEmpty(), mode.name).filter { it.isNotEmpty() }.joinToString(" · ")
+    val positionMs: Long get() = if (source == "gen") 0 else player?.takeIf { it.mediaItemCount > 0 }?.currentPosition?.coerceAtLeast(0) ?: savedPosition()
     val durationMs: Long get() {
+        if (source == "gen") return 0
         val d = player?.duration ?: C.TIME_UNSET
         return if (d != C.TIME_UNSET && d > 0) d else current?.track?.durationMs ?: 0
     }
@@ -287,7 +339,7 @@ class Engine private constructor(private val app: Context) {
 
         override fun onPlaybackStateChanged(state: Int) {
             // Only with an empty list after this song (for example a filter that was just emptied).
-            if (state == Player.STATE_ENDED && wanted) {
+            if (state == Player.STATE_ENDED && source == "folder" && wanted) {
                 if (queue.peekNext() == null) pause() else next()
                 return
             }
@@ -299,6 +351,7 @@ class Engine private constructor(private val app: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (source != "folder") return
             val keep = player?.playWhenReady ?: false
             val name = current?.name.orEmpty()
             errorsInRow++
@@ -342,6 +395,7 @@ class Engine private constructor(private val app: Context) {
     }
 
     fun play() {
+        if (source == "gen") return playGen()
         if (queue.isEmpty && queue.current == null) { publish(); return }
         notice = ""
         if (timer.done) resetTimer()
@@ -361,18 +415,22 @@ class Engine private constructor(private val app: Context) {
         beat()
     }
 
-    fun pause() { player?.pause() }
+    fun pause() { if (source == "gen") pauseGen() else player?.pause() }
     fun toggle() { if (playing) pause() else play() }
 
-    fun next() { queue.advance()?.let { notice = ""; load(it, 0, wanted) } }
+    fun next() {
+        if (source == "gen") { genTurn++; publish(); return }
+        queue.advance()?.let { notice = ""; load(it, 0, wanted) }
+    }
 
     fun previous() {
+        if (source == "gen") return
         // Like other players: the first press goes back to the start of the song.
         if (positionMs > 4000) seek(0) else queue.back()?.let { notice = ""; load(it, 0, wanted) }
     }
 
     fun choose(id: String) {
-        if (id !in songs) return
+        if (id !in songs || source != "folder") return
         queue.jump(id)
         notice = ""
         if (timer.done) resetTimer()
@@ -382,6 +440,7 @@ class Engine private constructor(private val app: Context) {
     }
 
     fun seek(ms: Long) {
+        if (source == "gen") return
         val p = player
         val top = durationMs.let { if (it > 0) it - 500 else Long.MAX_VALUE }
         val to = ms.coerceIn(0, top.coerceAtLeast(0))
@@ -404,8 +463,79 @@ class Engine private constructor(private val app: Context) {
         handler.removeCallbacks(nextBeat)
         player?.release()
         player = null
+        stopGen()
         publish()
     }
+
+    // ---------- the built-in music: the page makes the sound, the phone side is looked after here
+
+    private var genOn = false
+    private var genHeld = false
+    private var genTurn = 0
+    private var genName = "Deep Tune"
+    private var genKind = ""
+    private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val wakeLock by lazy {
+        (app.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DeepTune:playback").apply { setReferenceCounted(false) }
+    }
+    private val focus by lazy {
+        AudioFocusRequestCompat.Builder(AudioManagerCompat.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributesCompat.Builder().setUsage(AudioAttributesCompat.USAGE_MEDIA).setContentType(AudioAttributesCompat.CONTENT_TYPE_MUSIC).build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                when (change) {
+                    // Another player started: stop, like any music app.
+                    AudioManager.AUDIOFOCUS_LOSS -> if (genOn) pauseGen()
+                    // A call or a short sound: hold, and come back afterwards.
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (genOn) { genHeld = true; publish() }
+                    AudioManager.AUDIOFOCUS_GAIN -> if (genHeld) { genHeld = false; publish() }
+                }
+            }
+            .build()
+    }
+    private var listening = false
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (genOn && !genHeld) { pauseGen(); pausedByOutputAt = System.currentTimeMillis() }
+        }
+    }
+
+    private fun playGen() {
+        notice = ""
+        if (timer.done) resetTimer()
+        pausedByOutputAt = 0
+        genHeld = AudioManagerCompat.requestAudioFocus(audio, focus) == AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        genOn = !genHeld
+        if (!genOn) { genHeld = false; publish(); return }
+        wakeLock.acquire(12 * 60 * 60 * 1000L)
+        if (!listening) {
+            // Sent by the system only.
+            ContextCompat.registerReceiver(app, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_EXPORTED)
+            listening = true
+        }
+        PlaybackService.start(app)
+        beat()
+        publish()
+    }
+
+    private fun pauseGen() {
+        stopGen()
+        stopCue()
+        publish()
+    }
+
+    private fun stopGen() {
+        if (!genOn) return
+        genOn = false
+        genHeld = false
+        AudioManagerCompat.abandonAudioFocusRequest(audio, focus)
+        if (listening) { app.unregisterReceiver(noisy); listening = false }
+        if (wakeLock.isHeld) wakeLock.release()
+    }
+
+    // The screen is gone for good, and with it the page that composes the built-in music.
+    fun screenGone() { if (source == "gen" && genOn) pauseGen() }
 
     private fun savePlace() {
         val id = queue.current ?: return
@@ -471,16 +601,19 @@ class Engine private constructor(private val app: Context) {
 
     private fun applyVolume() { player?.volume = (volume * level * timer.fade()).coerceIn(0f, 1f) }
 
+    private fun depth() = if (modulate[source]!! && !timer.onBreak) DEPTH[strength[source]!!] * mode.strength else 0f
+
     private fun applySound() {
         dsp.rate = mode.rate
         dsp.fullBand = band == "full"
-        dsp.depth = if (modulate && !timer.onBreak) DEPTH[strength] * mode.strength else 0f
-        val t = texture
+        dsp.depth = depth()
+        // "auto" is the noise that belongs to a built-in piece; songs from a folder have none.
+        val t = if (source == "gen" || texture == "auto") "none" else texture
         if (t == "none") { dsp.textureGain = 0f; dsp.texture = null }
         else if (dsp.texture?.name == t) dsp.textureGain = noise * .3f * dsp.texture!!.level
         else worker.execute {
             val made = FocusDsp.Texture.make(t)
-            handler.post { if (texture == t && made != null) { dsp.texture = made; dsp.textureGain = noise * .3f * made.level } }
+            handler.post { if (source == "folder" && texture == t && made != null) { dsp.texture = made; dsp.textureGain = noise * .3f * made.level } }
         }
     }
 
@@ -530,7 +663,9 @@ class Engine private constructor(private val app: Context) {
             "rescan" -> { notice = ""; rescan(true) }
             "shuffle" -> { queue.changeShuffle(!queue.shuffle); lineUp() }
             "one" -> { repeatOne = !repeatOne; player?.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
-            "filter" -> { filter = arg; applyFilter() }
+            "filter" -> { own().put("filter", arg); applyFilter() }
+            "source" -> { notice = ""; preferred = if (arg == "folder") "folder" else "gen"; if (preferred == "folder" && problem.isNotEmpty()) rescan(true); chooseSource() }
+            "gen" -> JSONObject(arg).let { genName = it.optString("name", "Deep Tune"); genKind = it.optString("kind") }
             "fav" -> {
                 val id = arg.ifEmpty { queue.current.orEmpty() }
                 if (id.isNotEmpty() && !favourites.remove(id)) favourites.add(id)
@@ -539,20 +674,20 @@ class Engine private constructor(private val app: Context) {
                 publishLibrary()
             }
             "rename" -> rename(JSONObject(arg))
-            "mode" -> MODES[arg]?.let { m ->
-                modeKey = arg; timerKind = m.timer; work = m.work; brk = m.brk; count = m.count
+            "mode" -> if (arg in Modes.all) {
+                modeKey = arg
                 resetTimer()
+                applyFilter()
+                // The new mode has its own songs: go straight to them.
+                if (source == "folder" && queue.current?.let { queue.contains(it) } != true) queue.first()?.let {
+                    queue.jump(it)
+                    if (player != null) load(it, 0, wanted)
+                }
             }
-            "timer" -> { timerKind = if (arg in setOf("interval", "count", "none")) arg else "none"; resetTimer() }
-            "minutes" -> {
-                val o = JSONObject(arg)
-                work = o.optInt("work", work).coerceIn(5, 180)
-                brk = o.optInt("brk", brk).coerceIn(1, 60)
-                count = o.optInt("count", count).coerceIn(5, 600)
-                resetTimer()
-            }
-            "mod" -> { modulate = !modulate; applySound() }
-            "nel" -> { strength = (arg.toIntOrNull() ?: 0).coerceIn(0, 2); applySound() }
+            "timer" -> { own().put("tm", if (arg in KINDS) arg else "none"); resetTimer() }
+            "minutes" -> { minutes(JSONObject(arg)); resetTimer() }
+            "mod" -> { modulate[source] = !modulate[source]!!; applySound() }
+            "nel" -> { strength[source] = (arg.toIntOrNull() ?: 0).coerceIn(0, 2); applySound() }
             "band" -> { band = arg; applySound() }
             "tex" -> { texture = arg; applySound() }
             "noise" -> { noise = (arg.toFloatOrNull() ?: noise).coerceIn(0f, 1f); applySound() }
@@ -561,6 +696,13 @@ class Engine private constructor(private val app: Context) {
         }
         saveSettings()
         publish()
+    }
+
+    private fun minutes(o: JSONObject) {
+        val m = own()
+        if (o.has("work")) m.put("work", o.optInt("work", work).coerceIn(5, 180))
+        if (o.has("brk")) m.put("brk", o.optInt("brk", brk).coerceIn(1, 60))
+        if (o.has("count")) m.put("count", o.optInt("count", count).coerceIn(5, 600))
     }
 
     private fun rename(o: JSONObject) {
@@ -576,13 +718,18 @@ class Engine private constructor(private val app: Context) {
     private fun importOld(o: JSONObject) {
         if (prefs.getBoolean("imported", false)) return
         prefs.edit().putBoolean("imported", true).apply()
-        o.optString("mode").takeIf { it in MODES }?.let { modeKey = it }
-        o.optString("tm").takeIf { it in setOf("interval", "count", "none") }?.let { timerKind = it }
-        work = o.optInt("work", work).coerceIn(5, 180)
-        brk = o.optInt("brk", brk).coerceIn(1, 60)
-        count = o.optInt("count", count).coerceIn(5, 600)
+        val key = o.optString("mode").takeIf { it in Modes.all } ?: return
+        modeKey = key
+        // 35 and 5 minutes were the old suggestion for Deep Work, not a choice.
+        if (key != "deep" || o.optInt("work") != 35 || o.optInt("brk") != 5 || o.optString("tm") != "interval") {
+            o.optString("tm").takeIf { it in KINDS }?.let { own().put("tm", it) }
+            minutes(o)
+        }
         noise = o.optDouble("noise", noise.toDouble()).toFloat().coerceIn(0f, 1f)
-        o.optString("tex").takeIf { it in setOf("pink", "brown", "rain", "ocean", "vinyl") }?.let { texture = it }
+        o.optString("tex").takeIf { it in setOf("auto", "none", "pink", "brown", "rain", "ocean", "vinyl") }?.let { texture = it }
+        o.optString("band").takeIf { it == "full" }?.let { band = it }
+        modulate["gen"] = o.optBoolean("mod", true)
+        strength["gen"] = o.optInt("nel", 1).coerceIn(0, 2)
         resetTimer()
     }
 
@@ -608,13 +755,13 @@ class Engine private constructor(private val app: Context) {
     private fun state(): JSONObject {
         val s = current
         return JSONObject()
-            .put("folder", folderName).put("hasFolder", folder.isNotEmpty()).put("lost", lost).put("scanning", scanning).put("notice", notice)
+            .put("folder", folderName).put("hasFolder", folder.isNotEmpty()).put("problem", problem).put("source", source).put("preferred", preferred).put("scanning", scanning).put("notice", notice)
             .put("id", s?.track?.id ?: "").put("name", s?.name ?: "").put("artist", s?.artist ?: "")
             .put("fav", s != null && s.track.id in favourites)
             .put("playing", playing).put("total", tracks.size).put("queue", queue.size)
             .put("shuffle", queue.shuffle).put("one", repeatOne).put("filter", filter)
-            .put("mode", modeKey).put("g", mode.group).put("rate", mode.rate.toDouble()).put("depth", (DEPTH[strength] * mode.strength).toDouble())
-            .put("mod", modulate).put("nel", strength).put("band", band).put("vol", volume.toDouble()).put("noise", noise.toDouble()).put("tex", texture)
+            .put("mode", modeKey).put("g", mode.group).put("rate", mode.rate.toDouble()).put("depth", depth().toDouble()).put("onBreak", timer.onBreak).put("genTurn", genTurn)
+            .put("mod", modulate[source]!!).put("nel", strength[source]!!).put("band", band).put("vol", volume.toDouble()).put("noise", noise.toDouble()).put("tex", texture)
             .put("tm", timerKind).put("work", work).put("brk", brk).put("count", count).put("imported", prefs.getBoolean("imported", false))
             .put("t", tick())
     }
@@ -622,6 +769,7 @@ class Engine private constructor(private val app: Context) {
     // Position, length and timer; sent twice a second while the page is on screen.
     fun tick(): JSONObject = JSONObject()
         .put("pos", positionMs).put("dur", durationMs).put("phase", timer.phase).put("left", timer.leftMs).put("el", timer.elapsedMs).put("done", timer.done)
+        .put("lvl", (levelTo * timer.fade()).toDouble())
 
     private fun publishLibrary() {
         val a = JSONArray()
@@ -629,21 +777,23 @@ class Engine private constructor(private val app: Context) {
             JSONArray().put(s.track.id).put(s.name).put(s.artist).put(s.track.durationMs / 1000).put(s.track.dir)
                 .put(if (s.track.id in favourites) 1 else 0).put(if (s.name != s.original) s.original else "")
         )
-        val dirs = JSONArray(sorted.map { it.track.dir }.distinct().sortedWith(Library.byName()))
-        libraryJson = JSONObject().put("songs", a).put("dirs", dirs).toString()
+        libraryJson = JSONObject().put("songs", a).put("dirs", JSONArray(dirs.sortedWith(Library.byName()))).toString()
         for (l in listeners.toList()) l.onLibrary()
     }
 
     init {
         if (prefs.getBoolean("shuffle", false)) queue.changeShuffle(true)
         timer.reset(timerKind, work, brk, count)
-        applySound()
         if (folder.isNotEmpty()) {
             tracks = library.load()
+            // Not known to be empty until it has been looked at.
+            scanning = tracks.isEmpty()
             queue.restore(prefs.getString("last", null)?.takeIf { l -> tracks.any { it.id == l } })
             show(tracks, arrange(tracks, renamed))
             if (queue.shuffle) queue.changeShuffle(true)
         }
+        chooseSource()
+        applySound()
         stateJson = state().toString()
     }
 }
