@@ -30,7 +30,7 @@ class Library(private val ctx: Context) {
 
     private val store = File(ctx.filesDir, "library.json")
 
-    class Lost : Exception()
+    class Lost(why: Throwable? = null) : Exception(why)
 
     fun load(): List<Track> = try {
         val a = JSONArray(store.readText())
@@ -73,7 +73,7 @@ class Library(private val ctx: Context) {
                     arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED),
                     null, null, null
                 )
-            } catch (e: Exception) { if (depth == 0) throw Lost() else null }
+            } catch (e: Exception) { if (depth == 0) throw Lost(e) else null }
             if (cursor == null) { if (depth == 0) throw Lost() else continue }
             cursor.use { c ->
                 while (c.moveToNext()) {

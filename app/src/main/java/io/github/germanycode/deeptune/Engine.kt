@@ -255,7 +255,10 @@ class Engine private constructor(private val app: Context) {
                         }
                     }
                 }
-            } catch (_: Exception) { fail = true }
+            } catch (e: Exception) {
+                android.util.Log.w("DeepTune", "folder", e)
+                fail = true
+            }
             if (fail) handler.post { if (scanTurn.get() == turn) { scanning = false; lost = true; chooseSource(); publish() } }
         }
     }
@@ -354,6 +357,7 @@ class Engine private constructor(private val app: Context) {
             if (source != "folder") return
             val keep = player?.playWhenReady ?: false
             val name = current?.name.orEmpty()
+            android.util.Log.w("DeepTune", "song", error)
             errorsInRow++
             if (errorsInRow > 5 || errorsInRow >= queue.size) {
                 errorsInRow = 0

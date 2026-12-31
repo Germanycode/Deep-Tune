@@ -91,6 +91,18 @@ class EngineTest {
     private fun player() = Engine::class.java.getDeclaredField("player").apply { isAccessible = true }.get(engine) as Player?
 
     @Before fun setUp() {
+        org.robolectric.shadows.ShadowLog.stream = java.io.PrintStream(object : java.io.OutputStream() {
+            private val line = java.io.ByteArrayOutputStream()
+            private var ours = false
+            override fun write(b: Int) {
+                line.write(b)
+                if (b != '\n'.code) return
+                val s = line.toString(); line.reset()
+                // Only what the app itself reports, with the lines that belong to it.
+                ours = if (Regex("^[VDIWE]/").containsMatchIn(s)) s.contains("/DeepTune") else ours
+                if (ours) kotlin.io.print("LOG $s")
+            }
+        })
         base = temp.newFolder("nhac")
         Folder.base = base
         Robolectric.buildContentProvider(Folder::class.java).create(ProviderInfo().apply {
